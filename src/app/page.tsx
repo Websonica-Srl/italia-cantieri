@@ -12,7 +12,9 @@ import {
 import { regioneSlug, formatNumber } from '@/lib/utils';
 import { ogImageUrl, howToLd, safeJsonLd } from '@/lib/seo/structured-data';
 
-export const revalidate = 3600; // ISR ogni ora
+// Niente prerender al build: il build non deve interrogare il DB condiviso
+// (04/12/2026). Render a ogni visita, dati da unstable_cache (1 h, DB una volta l'ora).
+export const dynamic = 'force-dynamic';
 
 const HUB_PREZZI_URL =
   'https://www.italiaprogettisti.com/servizio-cantieri?utm_source=italiacantieri&utm_medium=home_prezzi&utm_campaign=attivazione';

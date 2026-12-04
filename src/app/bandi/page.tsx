@@ -1,12 +1,14 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Briefcase, Calendar, MapPin, EuroIcon, ArrowRight, ExternalLink } from 'lucide-react';
-import { getBandi } from '@/lib/supabase/queries/bandi';
+import { getBandiRecenti } from '@/lib/supabase/queries/bandi';
 import { formatEuro, formatDate, truncate } from '@/lib/utils';
 import BreadcrumbCantiere from '@/components/cantieri/BreadcrumbCantiere';
 import { ogImageUrl } from '@/lib/seo/structured-data';
 
-export const revalidate = 3600;
+// Niente prerender al build: il build non deve interrogare il DB condiviso
+// (04/12/2026). Render a ogni visita, dati da unstable_cache (1 h, DB una volta l'ora).
+export const dynamic = 'force-dynamic';
 
 // Portale dedicato della rete per bandi e gare d'appalto. Questa pagina è un
 // TEASER editoriale che rimanda lì (canonica) per non duplicare le schede bando.
@@ -42,7 +44,7 @@ export const metadata: Metadata = {
 };
 
 export default async function BandiPage() {
-  const { data: bandi, total } = await getBandi({ limit: 9 });
+  const { data: bandi, total } = await getBandiRecenti(9);
 
   return (
     <section className="pt-32 md:pt-40 pb-12 md:pb-16">

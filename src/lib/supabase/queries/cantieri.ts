@@ -163,12 +163,12 @@ export async function getAllCantieriSlugs(limit = 5000): Promise<{ slug: string;
 
 /** Stats globali: count totale, regioni, comuni, importo totale.
  *  Fonte: RPC cached `get_cantieri_home_stats()` (conteggi "circa" istantanei). */
-export async function getGlobalStats(): Promise<{
+export const getGlobalStats = unstable_cache(async (): Promise<{
   totale: number;
   regioni: number;
   comuni: number;
   importo_totale: number;
-}> {
+}> => {
   const supabase: any = createServerClient();
   const { data, error } = await supabase.rpc('get_cantieri_home_stats');
   if (error || !data) {
@@ -186,14 +186,14 @@ export async function getGlobalStats(): Promise<{
     // importo_lavori è sempre NULL nel DB: nessun valore da sommare.
     importo_totale: 0,
   };
-}
+}, ['global-stats'], CACHE_AGGREGATI);
 
 /**
  * Regioni con conteggio dalla cache stats (`get_stats_cache('cantieri_regioni')`):
  * conteggi "circa" istantanei e coerenti fra home, /regioni e /statistiche.
  * Ritorna [{ regione, cnt }] ordinato desc, escluso il placeholder "Italia".
  */
-export async function getCantieriRegioniCached(): Promise<{ regione: string; cnt: number }[]> {
+export const getCantieriRegioniCached = unstable_cache(async (): Promise<{ regione: string; cnt: number }[]> => {
   const supabase: any = createServerClient();
   const { data, error } = await supabase.rpc('get_stats_cache', { p_key: 'cantieri_regioni' });
   if (error || !data) {
@@ -207,14 +207,14 @@ export async function getCantieriRegioniCached(): Promise<{ regione: string; cnt
     .map((r) => ({ regione: r.regione as string, cnt: Number(r.n) || 0 }))
     .filter((r) => r.regione && r.regione.toLowerCase() !== 'italia' && r.cnt > 0)
     .sort((a, b) => b.cnt - a.cnt);
-}
+}, ['regioni-stats-cache'], CACHE_AGGREGATI);
 
 /**
  * Province con conteggio dalla cache stats (`get_stats_cache('cantieri_province')`):
  * conteggi "circa" istantanei, coerenti col resto del sito. Payload: array
  * [{ regione, provincia, n }] su tutte le province, refreshato ogni ora da pg_cron.
  */
-export async function getCantieriProvinceCached(): Promise<{ regione: string; provincia: string; cnt: number }[]> {
+export const getCantieriProvinceCached = unstable_cache(async (): Promise<{ regione: string; provincia: string; cnt: number }[]> => {
   const supabase: any = createServerClient();
   const { data, error } = await supabase.rpc('get_stats_cache', { p_key: 'cantieri_province' });
   if (error || !data) {
@@ -228,7 +228,7 @@ export async function getCantieriProvinceCached(): Promise<{ regione: string; pr
     .map((r) => ({ regione: r.regione as string, provincia: r.provincia as string, cnt: Number(r.n) || 0 }))
     .filter((r) => r.regione && r.provincia && r.cnt > 0)
     .sort((a, b) => b.cnt - a.cnt);
-}
+}, ['province-stats-cache'], CACHE_AGGREGATI);
 
 /**
  * Helper interno: legge tutti i record di una colonna con paginazione,
@@ -542,15 +542,26 @@ export async function resolveComuneCanonico(input: string | undefined | null): P
   return map.get(input.trim().toLowerCase()) ?? null;
 }
 
-/** Lista distinct province per regione. */
+/** Lista distinct province per regione (sitemap). In cache 1h; sull'errore la
+ *  sitemap esce senza province come prima, ma il fallimento non resta in cache. */
 export async function getAllProvince(): Promise<{ provincia: string; regione: string }[]> {
+  try {
+    return await fetchAllProvince();
+  } catch (err) {
+    console.error('[cantieri] getAllProvince error:', err);
+    return [];
+  }
+}
+
+const fetchAllProvince = unstable_cache(async (): Promise<{ provincia: string; regione: string }[]> => {
   const supabase: any = createServerClient();
   const { data, error } = await supabase
     .from('cantieri_pubblici_attivi')
     .select('provincia, regione')
     .eq('is_active', true)
     .limit(20000);
-  if (error || !data) return [];
+  if (error) throw new Error(`getAllProvince: ${error.message}`);
+  if (!data) return [];
   const seen = new Set<string>();
   const out: { provincia: string; regione: string }[] = [];
   for (const r of data as any[]) {
@@ -560,7 +571,7 @@ export async function getAllProvince(): Promise<{ provincia: string; regione: st
     out.push({ provincia: r.provincia, regione: r.regione });
   }
   return out;
-}
+}, ['province-sitemap'], CACHE_AGGREGATI);
 
 /** Conta firms_public (imprese) per comune — per cross-link. In cache 1h per
  *  comune: tutte le schede dello stesso comune condividono lo stesso conteggio. */

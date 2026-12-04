@@ -12,7 +12,9 @@ import {
 import { regioneSlug } from '@/lib/utils';
 import { provinciaSlugFromCode } from '@/lib/province';
 
-export const revalidate = 3600;
+// Niente prerender al build: il build non deve interrogare il DB condiviso
+// (04/12/2026). Render a ogni visita, dati da unstable_cache (1 h, DB una volta l'ora).
+export const dynamic = 'force-dynamic';
 
 /**
  * Sitemap UNICA servita su /sitemap.xml (come /robots.txt, metadata route

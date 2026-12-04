@@ -14,7 +14,9 @@ import DividerOrnament from '@/components/cantieri/DividerOrnament';
 import { ogImageUrl, datasetLd, safeJsonLd } from '@/lib/seo/structured-data';
 import { siteConfig } from '@/lib/site-config';
 
-export const revalidate = 3600;
+// Niente prerender al build: il build non deve interrogare il DB condiviso
+// (04/12/2026). Render a ogni visita, dati da unstable_cache (1 h, DB una volta l'ora).
+export const dynamic = 'force-dynamic';
 
 // OG image dinamica (popolata in pagina con count reale via metadata async)
 const ogImage = ogImageUrl({

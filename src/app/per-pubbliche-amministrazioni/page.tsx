@@ -7,7 +7,9 @@ import { ogImageUrl, safeJsonLd } from '@/lib/seo/structured-data';
 import { getGlobalStats } from '@/lib/supabase/queries/cantieri';
 import { formatNumber } from '@/lib/utils';
 
-export const revalidate = 3600; // ISR ogni ora: press kit sempre allineato al DB
+// Niente prerender al build: il build non deve interrogare il DB condiviso
+// (04/12/2026). Render a ogni visita, dati da unstable_cache (1 h, DB una volta l'ora).
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   title: 'Per Pubbliche Amministrazioni — Partnership, embed e press kit',

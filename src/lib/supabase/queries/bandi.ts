@@ -3,6 +3,7 @@
  * Filtra sempre per visibilita_pubblica=true.
  */
 import { cache } from 'react';
+import { unstable_cache } from 'next/cache';
 import { createServerClient } from '../client';
 
 export interface Bando {
@@ -65,6 +66,31 @@ export async function getBandi(filters: BandiFilters = {}): Promise<{ data: Band
     return { data: [], total: 0 };
   }
   return { data: (data as Bando[]) || [], total: count || 0 };
+}
+
+/**
+ * Ultimi bandi per /bandi (pagina force-dynamic): in cache 1h. Lancia sugli
+ * errori, cosi' la cache non memorizza una lista vuota; il chiamante degrada.
+ */
+const fetchBandiRecenti = unstable_cache(
+  async (limit: number): Promise<{ data: Bando[]; total: number }> => {
+    const r = await getBandi({ limit });
+    // getBandi degrada a vuoto sugli errori: con ~54.000 bandi pubblici una lista
+    // vuota e' un errore, non va memorizzata.
+    if (r.data.length === 0) throw new Error('getBandiRecenti: nessun bando (errore DB?)');
+    return r;
+  },
+  ['bandi-recenti'],
+  // Stesso tag degli aggregati: un solo revalidateTag aggiorna tutto il sito.
+  { revalidate: 3600, tags: ['cantieri-aggregati'] },
+);
+
+export async function getBandiRecenti(limit: number): Promise<{ data: Bando[]; total: number }> {
+  try {
+    return await fetchBandiRecenti(limit);
+  } catch {
+    return { data: [], total: 0 };
+  }
 }
 
 // React.cache: generateMetadata e pagina leggono lo stesso bando con una sola query

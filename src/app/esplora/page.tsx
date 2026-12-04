@@ -19,7 +19,8 @@ import CardSchedaCompact from '@/components/cantieri/CardSchedaCompact';
 import ListPaywall from '@/components/cantieri/ListPaywall';
 import FiltriEsplora from '@/components/cantieri/FiltriEsplora';
 
-export const revalidate = 3600;
+// Dinamica per natura (searchParams): esplicito, cosi' il build non tenta il prerender.
+export const dynamic = 'force-dynamic';
 
 const PAGE_SIZE = 24;
 

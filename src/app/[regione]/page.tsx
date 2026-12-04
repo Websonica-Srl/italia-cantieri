@@ -28,10 +28,11 @@ interface PageProps {
   params: { regione: string };
 }
 
-/** Pre-render top 20 regioni a build time, le altre on-demand. */
+// ISR alla prima visita, nessuna pagina al build: il build non deve interrogare
+// il DB condiviso (prerender di 20 regioni = centinaia di query, 04/12/2026).
+// Senza generateStaticParams Next 14 renderebbe la rotta dinamica (no-store).
 export async function generateStaticParams() {
-  const list = await getCantieriRegioniCached();
-  return list.slice(0, 20).map((r) => ({ regione: regioneSlug(r.regione) }));
+  return [];
 }
 
 // cache(): dedupe la RPC fra generateMetadata e la page nella stessa request.

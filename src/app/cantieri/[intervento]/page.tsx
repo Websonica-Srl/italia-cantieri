@@ -21,7 +21,7 @@ import {
   displayInterventoLabel,
   type TipoTitolo,
 } from '@websonica/cantieri-core';
-import { getPillar, getInterventoPillarSlugs } from '@/lib/content/pillars';
+import { getPillar } from '@/lib/content/pillars';
 import { getInterventoAggregato } from '@/lib/supabase/queries/cantieri-scheda';
 import { isAggregateIndexable } from '@/lib/seo/indexable';
 import { itemListLd, safeJsonLd, ogImageUrl } from '@/lib/seo/structured-data';
@@ -45,8 +45,11 @@ const TITOLI_CON_GUIDA = (['CILA', 'SCIA', 'PDC'] as TipoTitolo[]).filter(
   (t) => TITOLO_GUIDA_SLUG[t],
 );
 
+// ISR alla prima visita, nessuna pagina al build: il build non deve interrogare
+// il DB condiviso (prerender di 20 regioni = centinaia di query, 04/12/2026).
+// Senza generateStaticParams Next 14 renderebbe la rotta dinamica (no-store).
 export async function generateStaticParams() {
-  return getInterventoPillarSlugs().map((intervento) => ({ intervento }));
+  return [];
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {

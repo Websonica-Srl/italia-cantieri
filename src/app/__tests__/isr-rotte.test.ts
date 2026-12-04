@@ -1,27 +1,50 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'fs';
+import { readFileSync, readdirSync, statSync } from 'fs';
 import path from 'path';
 
-// Next 14.1: una rotta dinamica e' ISR solo se OGNI segmento dinamico esporta
-// generateStaticParams. Senza, la pagina esce `private, no-store` e ogni visita
-// (anche di un crawler) la ri-renderizza interrogando il DB: e' cio' che ha
-// saturato il database il 04/12/2026. `return []` = nessuna pagina al build,
-// ciascuna generata alla prima visita e poi tenuta in cache per `revalidate`.
-const ROTTE_ISR = [
-  'cantiere/[slug]/page.tsx',
-  'comune/[slug]/page.tsx',
-  'bando/[slug]/page.tsx',
-  '[regione]/[provincia]/page.tsx',
-  '[regione]/page.tsx',
-  'cantieri/[intervento]/page.tsx',
-];
+// Il build (`next build`, anche a ogni deploy su Railway) NON deve interrogare
+// il DB condiviso: il 04/12/2026 il prerender di 20 regioni, /statistiche e dei
+// pillar ha mandato ~400 query in un minuto e intasato il DB fino al login di
+// Italia Progettisti. In Next 14.1 una rotta viene prerenderizzata al build se:
+// - e' statica (nessun segmento dinamico) e non e' `force-dynamic`;
+// - e' dinamica e `generateStaticParams` restituisce dei parametri.
+// Senza `generateStaticParams` una rotta dinamica non e' ISR ma dinamica
+// (`private, no-store`, DB a ogni visita). Quindi, per ogni file che legge il DB:
+// - rotta dinamica: `generateStaticParams` che restituisce `[]` (ISR alla prima visita);
+// - rotta statica: `export const dynamic = 'force-dynamic'` con i dati da unstable_cache.
+// Limite: guarda gli import diretti di `@/lib/supabase` nel file della rotta.
+const APP = path.resolve(__dirname, '..');
 
-describe('rotte dinamiche pubbliche in ISR', () => {
-  for (const rotta of ROTTE_ISR) {
-    it(`${rotta} esporta generateStaticParams e revalidate 3600`, () => {
-      const src = readFileSync(path.resolve(__dirname, '..', rotta), 'utf8');
-      expect(src).toMatch(/export (async )?function generateStaticParams\(/);
-      expect(src).toMatch(/export const revalidate = 3600;/);
+function fileRotta(dir: string): string[] {
+  const out: string[] = [];
+  for (const nome of readdirSync(dir)) {
+    const p = path.join(dir, nome);
+    if (statSync(p).isDirectory()) {
+      if (nome !== '__tests__') out.push(...fileRotta(p));
+    } else if (/^(page\.tsx|route\.tsx?|sitemap\.ts)$/.test(nome)) out.push(p);
+  }
+  return out;
+}
+
+const rotteDb = fileRotta(APP).filter((f) => readFileSync(f, 'utf8').includes('@/lib/supabase'));
+
+describe('il build non interroga il DB', () => {
+  it('trova le rotte che leggono il DB', () => {
+    expect(rotteDb.length).toBeGreaterThanOrEqual(14);
+  });
+
+  for (const f of rotteDb) {
+    const rel = path.relative(APP, f);
+    it(`${rel}: nessun prerender al build`, () => {
+      const src = readFileSync(f, 'utf8');
+      const dinamica = /\[[^\]]+\]/.test(rel);
+      if (dinamica) {
+        expect(src).toMatch(/export (async )?function generateStaticParams\(\)\s*\{\s*return \[\];\s*\}/);
+        expect(src).toMatch(/export const revalidate = 3600;/);
+      } else {
+        expect(src).toMatch(/export const dynamic = 'force-dynamic';/);
+        expect(src).not.toMatch(/export const revalidate =/);
+      }
     });
   }
 });

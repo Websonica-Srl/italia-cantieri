@@ -6,7 +6,9 @@ import { regioneSlug, formatNumber } from '@/lib/utils';
 import BreadcrumbCantiere from '@/components/cantieri/BreadcrumbCantiere';
 import FAQ from '@/components/cantieri/FAQ';
 
-export const revalidate = 3600;
+// Niente prerender al build: il build non deve interrogare il DB condiviso
+// (04/12/2026). Render a ogni visita, dati da unstable_cache (1 h, DB una volta l'ora).
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   title: 'Cantieri edilizi per regione — Mappa completa Italia',
