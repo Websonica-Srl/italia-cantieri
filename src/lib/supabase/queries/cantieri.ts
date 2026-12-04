@@ -372,8 +372,10 @@ const fetchTopCategorie = unstable_cache(
   CACHE_AGGREGATI,
 );
 
-/** Stats per regione (count, top categorie, importo totale). */
-export const getRegioneStats = unstable_cache(
+/** Stats per regione (count, top categorie, importo totale).
+ *  React.cache: generateMetadata e pagina la chiamano in parallelo; a cache
+ *  fredda unstable_cache non ha lock e il calcolo (~50 query) partirebbe due volte. */
+export const getRegioneStats = cache(unstable_cache(
   async (regione: string): Promise<{
     totale: number;
     importo_totale: number;
@@ -409,7 +411,7 @@ export const getRegioneStats = unstable_cache(
   },
   ['regione-stats'],
   CACHE_AGGREGATI,
-);
+));
 
 /** Aggregati anonimi Layer 2 per comune. */
 export async function getAggregatiAnonimiByComune(comune: string): Promise<{

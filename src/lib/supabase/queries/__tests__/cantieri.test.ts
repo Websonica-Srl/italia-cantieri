@@ -19,6 +19,8 @@ vi.mock('next/cache', () => ({
 type Chiamata = { from: string; filtri: [string, ...any[]][] };
 const chiamate: Chiamata[] = [];
 let risposta: { data?: any; count?: number | null; error?: any } = { data: [], count: 0, error: null };
+// Risposta per singola query (opzionale): per far fallire solo alcune chiamate.
+let rispostaPer: ((c: Chiamata) => typeof risposta | undefined) | null = null;
 
 function builder(from: string) {
   const c: Chiamata = { from, filtri: [] };
@@ -27,7 +29,7 @@ function builder(from: string) {
     {},
     {
       get(_t, prop: string) {
-        if (prop === 'then') return (res: any, rej: any) => Promise.resolve({ ...risposta }).then(res, rej);
+        if (prop === 'then') return (res: any, rej: any) => Promise.resolve({ ...(rispostaPer?.(c) ?? risposta) }).then(res, rej);
         return (...args: any[]) => {
           c.filtri.push([prop, ...args]);
           return b;
@@ -58,6 +60,7 @@ import {
 beforeEach(() => {
   chiamate.length = 0;
   risposta = { data: [], count: 0, error: null };
+  rispostaPer = null;
 });
 
 describe('tipo titolo: solo valori ammessi dall enum cantiere_titolo_enum', () => {
@@ -130,7 +133,7 @@ describe('aggregati condivisi: calcolati una volta l ora per tutto il sito', () 
   });
 });
 
-import { getCantiereSchedaBySlug, getCantieriScheda, getCantieriSchedaOVuoto } from '../cantieri-scheda';
+import { getCantiereSchedaBySlug, getCantieriScheda, getCantieriSchedaOVuoto, getInterventoAggregato } from '../cantieri-scheda';
 import { getBandoBySlug } from '../bandi';
 import { getAggregatiAnonimiByComune } from '../cantieri';
 
@@ -168,5 +171,16 @@ describe('/esplora (dinamica, input libero): un errore DB mostra nessun risultat
   it('senza errori restituisce i dati come getCantieriScheda', async () => {
     risposta = { data: [{ slug: 'a' }], count: 1, error: null };
     await expect(getCantieriSchedaOVuoto({}, 'index')).resolves.toEqual({ data: [{ slug: 'a' }], total: 1 });
+  });
+});
+
+describe('pillar intervento (ISR): niente breakdown parziale in cache', () => {
+  it('un errore nella paginazione per provincia lancia invece di fermarsi', async () => {
+    // Solo la paginazione `select('provincia')` fallisce, la lista dei recenti no.
+    rispostaPer = (c) =>
+      c.filtri.some((f) => f[0] === 'select' && f[1] === 'provincia')
+        ? { data: null, count: null, error: { message: 'timeout' } }
+        : { data: [], count: 0, error: null };
+    await expect(getInterventoAggregato('nuova_costruzione' as any)).rejects.toThrow();
   });
 });

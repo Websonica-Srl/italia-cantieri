@@ -145,7 +145,8 @@ export async function getInterventoAggregato(intervento: InterventoCategoria): P
           supabase.from('cantieri_pubblici_attivi').select('provincia').eq('intervento_categoria', intervento),
           'index',
         ).range(from, from + pageSize - 1);
-        if (error) break;
+        // Lancia invece di fermarsi: con ISR un breakdown parziale resterebbe un'ora.
+        if (error) throw new Error(`[cantieri-scheda] interventoProvince: ${error.message}`);
         const batch = (data as { provincia: string }[]) || [];
         rows.push(...batch);
         if (batch.length < pageSize) break;
