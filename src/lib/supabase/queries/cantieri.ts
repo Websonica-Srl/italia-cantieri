@@ -383,38 +383,26 @@ export const getRegioneStats = cache(unstable_cache(
     comuni: number;
     top_categorie: { categoria: string; cnt: number }[];
   }> => {
-    const supabase: any = createServerClient();
-    const [totaleRes, rows, top_categorie] = await Promise.all([
-      supabase.from('cantieri_pubblici_attivi').select('id', { count: 'exact', head: true }).ilike('regione', regione).eq('is_active', true),
-      fetchAllPages<{ provincia: string; comune: string; importo_lavori: number | null }>(() =>
-        supabase
-          .from('cantieri_pubblici_attivi')
-          .select('provincia, comune, importo_lavori')
-          .ilike('regione', regione)
-          .eq('is_active', true),
-      ).catch((err) => {
-        console.error('[cantieri] getRegioneStats province e comuni', err);
-        return [] as { provincia: string; comune: string; importo_lavori: number | null }[];
-      }),
-      // Box secondari: le query pesanti (paginazione e conteggi per categoria) possono
-      // superare lo statement timeout. Tornano vuoti come prima del 04/12 e il risultato
-      // resta in cache un'ora, così una query fallita non si ripete a ogni visita.
+    // Totale, province e comuni dalle tabelle precalcolate (stats_cache e comuni_attivi_mv,
+    // le stesse di home, /regioni e sitemap): il conteggio diretto su cantieri_pubblici_attivi
+    // supera lo statement timeout anche a DB scarico (04/12). Province e comuni ora sono
+    // contati su tutta la regione, non sulle prime 30.000 righe.
+    const r = regione.toLowerCase();
+    const [regioni, province, comuniAttivi, top_categorie] = await Promise.all([
+      getCantieriRegioniCached(),
+      getCantieriProvinceCached(),
+      fetchComuniAttivi(),
       getTopCategorie(8, regione).catch((err) => {
         console.error('[cantieri] getRegioneStats top categorie', err);
         return [] as { categoria: string; cnt: number }[];
       }),
     ]);
-    if (totaleRes?.error) console.error(`[cantieri] getRegioneStats totale: ${totaleRes.error.message}`);
-    const count = totaleRes?.error ? 0 : totaleRes?.count;
-    const r = rows || [];
-    const province = new Set(r.map((x) => x.provincia)).size;
-    const comuni = new Set(r.map((x) => x.comune)).size;
-    const importo_totale = r.reduce((s, x) => s + (Number(x.importo_lavori) || 0), 0);
     return {
-      totale: count || 0,
-      importo_totale,
-      province,
-      comuni,
+      totale: regioni.find((x) => x.regione.toLowerCase() === r)?.cnt ?? 0,
+      // importo_lavori e' sempre NULL nei dati: il totale era sempre 0.
+      importo_totale: 0,
+      province: province.filter((x) => x.regione.toLowerCase() === r).length,
+      comuni: comuniAttivi.filter((x: any) => String(x.regione ?? '').toLowerCase() === r).length,
       top_categorie,
     };
   },

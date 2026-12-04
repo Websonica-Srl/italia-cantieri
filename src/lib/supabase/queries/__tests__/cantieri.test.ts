@@ -114,9 +114,15 @@ describe('aggregati condivisi: calcolati una volta l ora per tutto il sito', () 
     await expect(getCantieriByComune('TO')).rejects.toThrow();
   });
 
-  it('stats regione: con le query pesanti in errore la pagina riceve numeri vuoti, non un 500', async () => {
-    risposta = { data: null, count: null, error: { message: 'timeout' } };
-    await expect(getRegioneStats('Veneto')).resolves.toMatchObject({ totale: 0, province: 0, comuni: 0, top_categorie: [] });
+  it('stats regione: totale, province e comuni dalle tabelle precalcolate; top categorie in errore = box vuoto', async () => {
+    rispostaPer = (c) => {
+      if (c.from === 'rpc:get_stats_cache:{"p_key":"cantieri_regioni"}') return { data: [{ regione: 'Veneto', n: 28555 }, { regione: 'Lazio', n: 1287 }], error: null };
+      if (c.from === 'rpc:get_stats_cache:{"p_key":"cantieri_province"}') return { data: [{ regione: 'Veneto', provincia: 'PD', n: 9 }, { regione: 'Veneto', provincia: 'VR', n: 4 }, { regione: 'Lazio', provincia: 'RM', n: 3 }], error: null };
+      if (c.from.startsWith('rpc:get_comuni_attivi')) return { data: [{ comune: 'Padova', provincia: 'PD', regione: 'Veneto', n: 9 }, { comune: 'Roma', provincia: 'RM', regione: 'Lazio', n: 3 }], error: null };
+      return { data: null, count: null, error: { message: 'statement timeout' } };
+    };
+    await expect(getRegioneStats('Veneto')).resolves.toMatchObject({ totale: 28555, province: 2, comuni: 1, top_categorie: [] });
+    rispostaPer = null;
   });
 
   it('contatore imprese (secondario): 0 sulla pagina, ma la funzione in cache lancia', async () => {
