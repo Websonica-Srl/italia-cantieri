@@ -421,9 +421,8 @@ export async function getAggregatiAnonimiByComune(comune: string): Promise<{
   let aggQuery = supabase.from('cantieri_aggregati_anonimi').select('categoria, totale, importo_totale');
   aggQuery = comuneCanonico ? aggQuery.eq('comune', comuneCanonico) : aggQuery.ilike('comune', comune);
   const { data, error } = await aggQuery;
-  // Lancia sugli errori: con ISR aggregati vuoti resterebbero in cache per un'ora.
-  if (error) throw new Error(`getAggregatiAnonimiByComune: ${error.message}`);
-  if (!data) return { categorie: [], totale_aggregato: 0 };
+  // Box secondario: sull'errore resta vuoto come prima, senza abbattere la pagina.
+  if (error || !data) return { categorie: [], totale_aggregato: 0 };
   const map: Record<string, { totale: number; importo_totale: number }> = {};
   for (const r of data as any[]) {
     if (!map[r.categoria]) map[r.categoria] = { totale: 0, importo_totale: 0 };
@@ -576,8 +575,16 @@ const fetchAllProvince = unstable_cache(async (): Promise<{ provincia: string; r
 /** Conta firms_public (imprese) per comune — per cross-link. In cache 1h per
  *  comune: tutte le schede dello stesso comune condividono lo stesso conteggio. */
 export async function countFirmsByComune(comune: string): Promise<number> {
-  // ilike e' case-insensitive: la chiave in minuscolo non cambia il risultato.
-  return fetchFirmsByComune(comune.trim().toLowerCase());
+  if (!comune) return 0;
+  // Contatore secondario (link verso Italia Progettisti): sull'errore la pagina
+  // mostra 0 invece di cadere; dentro la cache l'errore lancia, quindi non resta.
+  try {
+    // ilike e' case-insensitive: la chiave in minuscolo non cambia il risultato.
+    return await fetchFirmsByComune(comune.toLowerCase());
+  } catch (err) {
+    console.error('[cantieri] countFirmsByComune error:', err);
+    return 0;
+  }
 }
 
 const fetchFirmsByComune = unstable_cache(

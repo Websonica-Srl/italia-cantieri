@@ -6,10 +6,10 @@ vi.mock('react', async (orig) => ({
   ...(await orig<typeof import('react')>()),
   cache: <T,>(fn: T) => fn,
 }));
-const registrazioni = vi.hoisted(() => [] as { keyParts: string[]; opts: any }[]);
+const registrazioni = vi.hoisted(() => [] as { keyParts: string[]; opts: any; fn: any }[]);
 vi.mock('next/cache', () => ({
   unstable_cache: (fn: any, keyParts: string[], opts: any) => {
-    registrazioni.push({ keyParts, opts });
+    registrazioni.push({ keyParts, opts, fn });
     return fn;
   },
 }));
@@ -110,7 +110,17 @@ describe('aggregati condivisi: calcolati una volta l ora per tutto il sito', () 
     await expect(getTopCategorie(8, 'Veneto')).rejects.toThrow();
     await expect(getCantieriByComune('TO')).rejects.toThrow();
     await expect(getRegioneStats('Veneto')).rejects.toThrow();
-    await expect(countFirmsByComune('Torino')).rejects.toThrow();
+  });
+
+  it('contatore imprese (secondario): 0 sulla pagina, ma la funzione in cache lancia', async () => {
+    risposta = { data: null, count: null, error: { message: 'timeout' } };
+    await expect(countFirmsByComune('Torino')).resolves.toBe(0);
+    const inCache = registrazioni.find((r) => r.keyParts.join('/') === 'firms-per-comune')!.fn;
+    await expect(inCache('torino')).rejects.toThrow();
+  });
+
+  it('contatore imprese: comune null non rompe la pagina', async () => {
+    await expect(countFirmsByComune(null as any)).resolves.toBe(0);
   });
 
   it('top categorie: il limite si applica dopo la cache (una sola voce per regione)', async () => {
@@ -142,7 +152,11 @@ describe('dati di pagina con ISR: un errore non deve finire in cache come pagina
   it('liste e aggregati di pagina lanciano sugli errori DB', async () => {
     risposta = { data: null, count: null, error: { message: 'timeout' } };
     await expect(getCantieriScheda({ regione: 'Veneto', limit: 12 }, 'list')).rejects.toThrow();
-    await expect(getAggregatiAnonimiByComune('Bologna')).rejects.toThrow();
+  });
+
+  it('aggregati anonimi del comune (box secondario): vuoti sull errore, come prima', async () => {
+    risposta = { data: null, count: null, error: { message: 'timeout' } };
+    await expect(getAggregatiAnonimiByComune('Bologna')).resolves.toEqual({ categorie: [], totale_aggregato: 0 });
   });
 });
 
