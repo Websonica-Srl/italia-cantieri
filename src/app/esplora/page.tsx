@@ -12,7 +12,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Search } from 'lucide-react';
 import { INTERVENTI, type InterventoCategoria } from '@websonica/cantieri-core';
-import { getCantieriScheda, type SchedaFilters } from '@/lib/supabase/queries/cantieri-scheda';
+import { getCantieriSchedaOVuoto, type SchedaFilters } from '@/lib/supabase/queries/cantieri-scheda';
 import { formatNumber } from '@/lib/utils';
 import BreadcrumbCantiere from '@/components/cantieri/BreadcrumbCantiere';
 import CardSchedaCompact from '@/components/cantieri/CardSchedaCompact';
@@ -75,7 +75,7 @@ export default async function EsploraPage({ searchParams }: PageProps) {
   };
 
   // gate 'index': solo schede arricchite e pubblicabili (show-room del dato).
-  const { data: cantieri, total } = await getCantieriScheda(filters, 'index');
+  const { data: cantieri, total } = await getCantieriSchedaOVuoto(filters, 'index');
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   // costruttore querystring per paginazione che preserva i filtri

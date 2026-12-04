@@ -120,7 +120,7 @@ describe('aggregati condivisi: calcolati una volta l ora per tutto il sito', () 
   });
 });
 
-import { getCantiereSchedaBySlug, getCantieriScheda } from '../cantieri-scheda';
+import { getCantiereSchedaBySlug, getCantieriScheda, getCantieriSchedaOVuoto } from '../cantieri-scheda';
 import { getBandoBySlug } from '../bandi';
 import { getAggregatiAnonimiByComune } from '../cantieri';
 
@@ -143,5 +143,16 @@ describe('dati di pagina con ISR: un errore non deve finire in cache come pagina
     risposta = { data: null, count: null, error: { message: 'timeout' } };
     await expect(getCantieriScheda({ regione: 'Veneto', limit: 12 }, 'list')).rejects.toThrow();
     await expect(getAggregatiAnonimiByComune('Bologna')).rejects.toThrow();
+  });
+});
+
+describe('/esplora (dinamica, input libero): un errore DB mostra nessun risultato', () => {
+  it('getCantieriSchedaOVuoto degrada a lista vuota invece di lanciare', async () => {
+    risposta = { data: null, count: null, error: { message: 'failed to parse logic tree' } };
+    await expect(getCantieriSchedaOVuoto({ q: 'via roma, 5' }, 'index')).resolves.toEqual({ data: [], total: 0 });
+  });
+  it('senza errori restituisce i dati come getCantieriScheda', async () => {
+    risposta = { data: [{ slug: 'a' }], count: 1, error: null };
+    await expect(getCantieriSchedaOVuoto({}, 'index')).resolves.toEqual({ data: [{ slug: 'a' }], total: 1 });
   });
 });

@@ -108,6 +108,22 @@ export async function getCantieriScheda(
   return { data: (data as CantiereScheda[]) || [], total: count || 0 };
 }
 
+/**
+ * Per /esplora (dinamica, filtri da input libero): un errore DB (anche un `q`
+ * con virgole che rompe il filtro `.or`) mostra «nessun risultato» come prima,
+ * non la pagina d'errore. Le pagine ISR usano getCantieriScheda, che lancia.
+ */
+export async function getCantieriSchedaOVuoto(
+  filters: SchedaFilters = {}, gate: 'list' | 'index' = 'list',
+): Promise<{ data: CantiereScheda[]; total: number }> {
+  try {
+    return await getCantieriScheda(filters, gate);
+  } catch (err) {
+    console.error('[cantieri-scheda] esplora', err);
+    return { data: [], total: 0 };
+  }
+}
+
 export async function getEnrichedCount(filters: SchedaFilters = {}): Promise<number> {
   const { total } = await getCantieriScheda({ ...filters, limit: 1 }, 'index');
   return total;
