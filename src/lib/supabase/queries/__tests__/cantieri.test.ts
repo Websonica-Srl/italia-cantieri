@@ -119,3 +119,29 @@ describe('aggregati condivisi: calcolati una volta l ora per tutto il sito', () 
     expect(tre).toHaveLength(3);
   });
 });
+
+import { getCantiereSchedaBySlug, getCantieriScheda } from '../cantieri-scheda';
+import { getBandoBySlug } from '../bandi';
+import { getAggregatiAnonimiByComune } from '../cantieri';
+
+describe('dati di pagina con ISR: un errore non deve finire in cache come pagina vuota o 404', () => {
+  it('scheda cantiere: null solo se non esiste, errore DB = eccezione', async () => {
+    risposta = { data: null, error: null };
+    await expect(getCantiereSchedaBySlug('x')).resolves.toBeNull();
+    risposta = { data: null, error: { message: 'timeout' } };
+    await expect(getCantiereSchedaBySlug('x')).rejects.toThrow();
+  });
+
+  it('bando: null solo se non esiste, errore DB = eccezione', async () => {
+    risposta = { data: null, error: null };
+    await expect(getBandoBySlug('x')).resolves.toBeNull();
+    risposta = { data: null, error: { message: 'timeout' } };
+    await expect(getBandoBySlug('x')).rejects.toThrow();
+  });
+
+  it('liste e aggregati di pagina lanciano sugli errori DB', async () => {
+    risposta = { data: null, count: null, error: { message: 'timeout' } };
+    await expect(getCantieriScheda({ regione: 'Veneto', limit: 12 }, 'list')).rejects.toThrow();
+    await expect(getAggregatiAnonimiByComune('Bologna')).rejects.toThrow();
+  });
+});

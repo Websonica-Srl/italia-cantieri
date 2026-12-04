@@ -75,10 +75,8 @@ export async function getBandoBySlug(slug: string): Promise<Bando | null> {
     )
     .eq('slug', slug)
     .maybeSingle();
-  if (error) {
-    console.error('[bandi] getBandoBySlug error:', error.message);
-    return null;
-  }
+  // Lancia sugli errori: con ISR un null diventerebbe un 404 in cache per un'ora.
+  if (error) throw new Error(`[bandi] getBandoBySlug: ${error.message}`);
   return (data as Bando) || null;
 }
 

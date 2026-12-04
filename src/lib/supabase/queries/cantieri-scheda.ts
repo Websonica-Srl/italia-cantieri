@@ -66,7 +66,8 @@ export async function getCantiereSchedaBySlug(slug: string): Promise<CantiereSch
   const supabase: any = createServerClient();
   const { data, error } = await supabase
     .from('cantieri_pubblici').select('*').eq('slug', slug).maybeSingle();
-  if (error) { console.error('[cantieri-scheda] bySlug', error.message); return null; }
+  // Lancia sugli errori: con ISR un null diventerebbe un 404 in cache per un'ora.
+  if (error) throw new Error(`[cantieri-scheda] bySlug: ${error.message}`);
   return data as CantiereScheda | null;
 }
 
@@ -99,7 +100,8 @@ export async function getCantieriScheda(
   query = query.order(orderBy, { ascending: orderDirection === 'asc', nullsFirst: false });
   query = query.range(offset, offset + limit - 1);
   const { data, count, error } = await query;
-  if (error) { console.error('[cantieri-scheda] list', error.message); return { data: [], total: 0 }; }
+  // Lancia sugli errori: con ISR una lista vuota resterebbe in cache per un'ora.
+  if (error) throw new Error(`[cantieri-scheda] list: ${error.message}`);
   return { data: (data as CantiereScheda[]) || [], total: count || 0 };
 }
 

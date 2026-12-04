@@ -3,10 +3,12 @@ import { createClient } from '@supabase/supabase-js';
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
 
-// Limita la cache di Next a 60s sulle fetch Supabase: le pagine restano SSG/ISR
-// ma i dati non vengono congelati da force-cache/.next/cache tra i build.
+// Data cache di Next a 1h sulle fetch Supabase, allineata al revalidate delle
+// pagine: i dati non vengono congelati da force-cache/.next/cache tra i build.
+// NB: in Next 14 il revalidate di una fetch abbassa quello dell'intera pagina
+// ISR; col vecchio valore 60 tutte le pagine da 3600 si rigeneravano ogni minuto.
 const cachedFetch: typeof fetch = (input, init) =>
-  fetch(input as any, { ...(init as any), next: { revalidate: 60 } });
+  fetch(input as any, { ...(init as any), next: { revalidate: 3600 } });
 
 let cached: ReturnType<typeof createClient> | null = null;
 

@@ -33,6 +33,14 @@ import DividerOrnament from '@/components/cantieri/DividerOrnament';
 
 export const revalidate = 3600;
 
+// ISR su richiesta: senza generateStaticParams Next 14 rende la rotta dinamica
+// (`private, no-store`, DB interrogato a ogni visita, crawler del 04/12/2026).
+// Lista vuota = nessuna pagina al build, ognuna generata alla prima visita e
+// poi servita dalla cache per un'ora.
+export async function generateStaticParams() {
+  return [];
+}
+
 interface PageProps {
   params: { slug: string };
 }

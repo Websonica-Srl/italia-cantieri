@@ -421,7 +421,9 @@ export async function getAggregatiAnonimiByComune(comune: string): Promise<{
   let aggQuery = supabase.from('cantieri_aggregati_anonimi').select('categoria, totale, importo_totale');
   aggQuery = comuneCanonico ? aggQuery.eq('comune', comuneCanonico) : aggQuery.ilike('comune', comune);
   const { data, error } = await aggQuery;
-  if (error || !data) return { categorie: [], totale_aggregato: 0 };
+  // Lancia sugli errori: con ISR aggregati vuoti resterebbero in cache per un'ora.
+  if (error) throw new Error(`getAggregatiAnonimiByComune: ${error.message}`);
+  if (!data) return { categorie: [], totale_aggregato: 0 };
   const map: Record<string, { totale: number; importo_totale: number }> = {};
   for (const r of data as any[]) {
     if (!map[r.categoria]) map[r.categoria] = { totale: 0, importo_totale: 0 };
