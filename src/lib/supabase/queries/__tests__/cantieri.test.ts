@@ -114,6 +114,17 @@ describe('aggregati condivisi: calcolati una volta l ora per tutto il sito', () 
     await expect(getCantieriByComune('TO')).rejects.toThrow();
   });
 
+  it('distribuzioni: un conteggio in errore si salta e il parziale si restituisce (resta in cache)', async () => {
+    rispostaPer = (c) => (c.filtri.some(([f, ...a]) => f === 'eq' && a[0] === 'tipo_titolo' && a[1] === 'SCIA')
+      ? { data: null, count: null, error: { message: 'statement timeout' } }
+      : { data: null, count: 5, error: null });
+    const tipi = await getTipoTitoloDistribution();
+    expect(tipi.find((t) => t.tipo === 'SCIA')).toBeUndefined();
+    expect(tipi.length).toBeGreaterThan(0);
+    expect(tipi.find((t) => t.tipo === 'N/D')).toBeUndefined();
+    rispostaPer = null;
+  });
+
   it('stats regione: totale, province e comuni dalle tabelle precalcolate; top categorie in errore = box vuoto', async () => {
     rispostaPer = (c) => {
       if (c.from === 'rpc:get_stats_cache:{"p_key":"cantieri_regioni"}') return { data: [{ regione: 'Veneto', n: 28555 }, { regione: 'Lazio', n: 1287 }], error: null };

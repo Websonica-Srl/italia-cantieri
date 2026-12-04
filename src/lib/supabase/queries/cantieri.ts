@@ -21,6 +21,12 @@ import { resolveProvincia, TIPO_TITOLO_LABELS, CATEGORIA_LABELS } from '@websoni
  */
 const CACHE_AGGREGATI = { revalidate: 3600, tags: ['cantieri-aggregati'] };
 
+/** Logga quante risposte Supabase sono fallite (una riga, non una per query). */
+function segnalaErrori(nome: string, risposte: { error?: { message?: string } | null }[]): void {
+  const falliti = risposte.filter((x) => x?.error).length;
+  if (falliti) console.error(`[cantieri] ${nome}: ${falliti}/${risposte.length} conteggi in errore (${primoErrore(risposte)})`);
+}
+
 /** Errore della prima risposta Supabase fallita, se c'e'. */
 function primoErrore(risposte: { error?: { message?: string } | null }[]): string | null {
   const r = risposte.find((x) => x?.error);
@@ -313,15 +319,18 @@ export const getTipoTitoloDistribution = unstable_cache(
           .eq('tipo_titolo', t),
       ),
     ]);
-    // Conteggi esatti, ma una volta l'ora per tutto il sito (dentro unstable_cache).
-    const errore = primoErrore([totale, ...perTipo]);
-    if (errore) throw new Error(`getTipoTitoloDistribution: ${errore}`);
+    // Conteggi esatti, una volta l'ora per tutto il sito (dentro unstable_cache).
+    // shortcut: alcuni conteggi superano lo statement timeout anche a DB scarico (04/12):
+    // si saltano e il risultato parziale resta in cache un'ora, invece di rilanciare ~25
+    // query pesanti a ogni visita. Da sostituire con conteggi precalcolati in stats_cache.
+    segnalaErrori('getTipoTitoloDistribution', [totale, ...perTipo]);
+    if (!perTipo.some((r: any) => !r?.error)) throw new Error('getTipoTitoloDistribution: tutti i conteggi in errore');
     const result = tipiNoti
-      .map((tipo, i) => ({ tipo, cnt: perTipo[i]?.count ?? 0 }))
+      .map((tipo, i) => ({ tipo, cnt: perTipo[i]?.error ? 0 : perTipo[i]?.count ?? 0 }))
       .filter((r) => r.cnt > 0);
-    // Bucket residuo per valori non presenti nel vocab noto (o null), per non perdere righe.
+    // Bucket residuo per valori non presenti nel vocab noto (o null): solo se tutti i conteggi sono riusciti.
     const sommaNoti = result.reduce((s, r) => s + r.cnt, 0);
-    const residuo = (totale?.count ?? 0) - sommaNoti;
+    const residuo = primoErrore([totale, ...perTipo]) ? 0 : (totale?.count ?? 0) - sommaNoti;
     if (residuo > 0) result.push({ tipo: 'N/D', cnt: residuo });
     return result.sort((a, b) => b.cnt - a.cnt);
   },
@@ -361,10 +370,12 @@ const fetchTopCategorie = unstable_cache(
         return q;
       }),
     );
-    const errore = primoErrore(perCategoria);
-    if (errore) throw new Error(`getTopCategorie: ${errore}`);
+    // shortcut: come getTipoTitoloDistribution, i conteggi in errore si saltano e il parziale
+    // resta in cache un'ora. Se falliscono tutti si lancia, cosi' il vuoto non va in cache.
+    segnalaErrori('getTopCategorie', perCategoria);
+    if (!perCategoria.some((r: any) => !r?.error)) throw new Error('getTopCategorie: tutti i conteggi in errore');
     return categorieNote
-      .map((categoria, i) => ({ categoria, cnt: perCategoria[i]?.count ?? 0 }))
+      .map((categoria, i) => ({ categoria, cnt: perCategoria[i]?.error ? 0 : perCategoria[i]?.count ?? 0 }))
       .filter((r) => r.cnt > 0)
       .sort((a, b) => b.cnt - a.cnt);
   },
