@@ -2,6 +2,7 @@
  * Query layer per bandi pubblici (bandi_gara table).
  * Filtra sempre per visibilita_pubblica=true.
  */
+import { cache } from 'react';
 import { createServerClient } from '../client';
 
 export interface Bando {
@@ -66,7 +67,9 @@ export async function getBandi(filters: BandiFilters = {}): Promise<{ data: Band
   return { data: (data as Bando[]) || [], total: count || 0 };
 }
 
-export async function getBandoBySlug(slug: string): Promise<Bando | null> {
+// React.cache: generateMetadata e pagina leggono lo stesso bando con una sola query
+// (le fetch con signal di timeout non sono deduplicate da React).
+export const getBandoBySlug = cache(async (slug: string): Promise<Bando | null> => {
   const supabase: any = createServerClient();
   const { data, error } = await supabase
     .from('bandi_gara_public')
@@ -78,7 +81,7 @@ export async function getBandoBySlug(slug: string): Promise<Bando | null> {
   // Lancia sugli errori: con ISR un null diventerebbe un 404 in cache per un'ora.
   if (error) throw new Error(`[bandi] getBandoBySlug: ${error.message}`);
   return (data as Bando) || null;
-}
+});
 
 export async function getAllBandiSlugs(limit = 2000): Promise<{ slug: string; updated_at: string }[]> {
   const supabase: any = createServerClient();

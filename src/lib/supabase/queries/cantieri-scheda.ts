@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { createServerClient } from '../client';
 import type { InterventoCategoria } from '@websonica/cantieri-core';
 import { resolveComuneCanonico, type Cantiere } from './cantieri';
@@ -62,14 +63,16 @@ function applyGate(query: any, gate: 'list' | 'index') {
     : query.or('scheda_pubblicabile.is.null,scheda_pubblicabile.is.true');
 }
 
-export async function getCantiereSchedaBySlug(slug: string): Promise<CantiereScheda | null> {
+// React.cache: generateMetadata e pagina leggono la stessa scheda con una sola query
+// (le fetch con signal di timeout non sono deduplicate da React).
+export const getCantiereSchedaBySlug = cache(async (slug: string): Promise<CantiereScheda | null> => {
   const supabase: any = createServerClient();
   const { data, error } = await supabase
     .from('cantieri_pubblici').select('*').eq('slug', slug).maybeSingle();
   // Lancia sugli errori: con ISR un null diventerebbe un 404 in cache per un'ora.
   if (error) throw new Error(`[cantieri-scheda] bySlug: ${error.message}`);
   return data as CantiereScheda | null;
-}
+});
 
 export async function getCantieriScheda(
   filters: SchedaFilters = {}, gate: 'list' | 'index' = 'list',
