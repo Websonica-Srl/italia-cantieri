@@ -112,7 +112,11 @@ describe('aggregati condivisi: calcolati una volta l ora per tutto il sito', () 
     await expect(getTipoTitoloDistribution()).rejects.toThrow();
     await expect(getTopCategorie(8, 'Veneto')).rejects.toThrow();
     await expect(getCantieriByComune('TO')).rejects.toThrow();
-    await expect(getRegioneStats('Veneto')).rejects.toThrow();
+  });
+
+  it('stats regione: con le query pesanti in errore la pagina riceve numeri vuoti, non un 500', async () => {
+    risposta = { data: null, count: null, error: { message: 'timeout' } };
+    await expect(getRegioneStats('Veneto')).resolves.toMatchObject({ totale: 0, province: 0, comuni: 0, top_categorie: [] });
   });
 
   it('contatore imprese (secondario): 0 sulla pagina, ma la funzione in cache lancia', async () => {

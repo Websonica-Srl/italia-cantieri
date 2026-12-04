@@ -9,7 +9,7 @@ import {
   getCantieriRegioniCached,
   getRegioneStats,
 } from '@/lib/supabase/queries/cantieri';
-import { getCantieriScheda, getEnrichedCount } from '@/lib/supabase/queries/cantieri-scheda';
+import { getCantieriSchedaOVuoto, getEnrichedCount } from '@/lib/supabase/queries/cantieri-scheda';
 import { isAggregateIndexable } from '@/lib/seo/indexable';
 import { regioneSlug, formatNumber } from '@/lib/utils';
 import { provinciaSlugFromCode, provinciaNameFromCode } from '@/lib/province';
@@ -88,7 +88,7 @@ export default async function RegionePage({ params }: PageProps) {
   const [stats, province, recenti] = await Promise.all([
     getRegioneStats(regioneNome),
     getCantieriByProvincia(regioneNome),
-    getCantieriScheda({ regione: regioneNome, limit: 12 }, 'list'),
+    getCantieriSchedaOVuoto({ regione: regioneNome, limit: 12 }, 'list'),
   ]);
 
   const regioneFaq = [

@@ -119,13 +119,13 @@ export async function getCantieriSchedaOVuoto(
   try {
     return await getCantieriScheda(filters, gate);
   } catch (err) {
-    console.error('[cantieri-scheda] esplora', err);
+    console.error('[cantieri-scheda] lista vuota per errore', err);
     return { data: [], total: 0 };
   }
 }
 
 export async function getEnrichedCount(filters: SchedaFilters = {}): Promise<number> {
-  const { total } = await getCantieriScheda({ ...filters, limit: 1 }, 'index');
+  const { total } = await getCantieriSchedaOVuoto({ ...filters, limit: 1 }, 'index');
   return total;
 }
 

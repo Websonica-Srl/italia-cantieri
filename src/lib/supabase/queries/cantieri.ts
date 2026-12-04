@@ -392,11 +392,20 @@ export const getRegioneStats = cache(unstable_cache(
           .select('provincia, comune, importo_lavori')
           .ilike('regione', regione)
           .eq('is_active', true),
-      ),
-      getTopCategorie(8, regione),
+      ).catch((err) => {
+        console.error('[cantieri] getRegioneStats province e comuni', err);
+        return [] as { provincia: string; comune: string; importo_lavori: number | null }[];
+      }),
+      // Box secondari: le query pesanti (paginazione e conteggi per categoria) possono
+      // superare lo statement timeout. Tornano vuoti come prima del 04/12 e il risultato
+      // resta in cache un'ora, così una query fallita non si ripete a ogni visita.
+      getTopCategorie(8, regione).catch((err) => {
+        console.error('[cantieri] getRegioneStats top categorie', err);
+        return [] as { categoria: string; cnt: number }[];
+      }),
     ]);
-    if (totaleRes?.error) throw new Error(`getRegioneStats: ${totaleRes.error.message}`);
-    const count = totaleRes?.count;
+    if (totaleRes?.error) console.error(`[cantieri] getRegioneStats totale: ${totaleRes.error.message}`);
+    const count = totaleRes?.error ? 0 : totaleRes?.count;
     const r = rows || [];
     const province = new Set(r.map((x) => x.provincia)).size;
     const comuni = new Set(r.map((x) => x.comune)).size;

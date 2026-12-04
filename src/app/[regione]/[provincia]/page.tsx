@@ -9,7 +9,7 @@ import {
   getCantieriByProvincia,
   getCantieriRegioniCached,
 } from '@/lib/supabase/queries/cantieri';
-import { getCantieriScheda, getEnrichedCount } from '@/lib/supabase/queries/cantieri-scheda';
+import { getCantieriSchedaOVuoto, getEnrichedCount } from '@/lib/supabase/queries/cantieri-scheda';
 import { isAggregateIndexable } from '@/lib/seo/indexable';
 import { regioneSlug, slugify, formatNumber } from '@/lib/utils';
 import { provinciaCodeFromSlug, provinciaNameFromCode } from '@/lib/province';
@@ -62,7 +62,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   if (!prov) return { title: 'Provincia non trovata' };
   const provName = provinciaNameFromCode(prov);
   // Conta cantieri della provincia per OG count
-  const { total } = await getCantieriScheda({ regione: reg, provincia: prov, limit: 1 }, 'list');
+  const { total } = await getCantieriSchedaOVuoto({ regione: reg, provincia: prov, limit: 1 }, 'list');
   const enriched = await getEnrichedCount({ regione: reg, provincia: prov });
   const title = `Cantieri in provincia di ${provName} (${reg}) — PDC, SCIA e CILA`;
   const description = `Permessi di costruire, SCIA e CILA nella provincia di ${provName}, ${reg}. Esplora i Comuni e i cantieri pubblicati negli ultimi giorni dagli albi pretori.`;
@@ -104,8 +104,12 @@ export default async function ProvinciaPage({ params }: PageProps) {
   const provName = provinciaNameFromCode(prov);
 
   const [comuni, recenti] = await Promise.all([
-    getCantieriByComune(prov),
-    getCantieriScheda({ regione: reg, provincia: prov, limit: 12 }, 'list'),
+    // Paginazione pesante: sull'errore lista vuota (pagina in cache un'ora) invece di un 500 ripetuto a ogni visita.
+    getCantieriByComune(prov).catch((err) => {
+      console.error('[provincia] getCantieriByComune', err);
+      return [] as Awaited<ReturnType<typeof getCantieriByComune>>;
+    }),
+    getCantieriSchedaOVuoto({ regione: reg, provincia: prov, limit: 12 }, 'list'),
   ]);
 
   // Header coerente con la lista Comuni (conteggio ungated su tutta la provincia),
