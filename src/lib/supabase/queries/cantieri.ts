@@ -58,7 +58,20 @@ export interface CantieriFilters {
   orderDirection?: 'asc' | 'desc';
 }
 
+/**
+ * Valori ammessi dall'enum Postgres `cantiere_titolo_enum` (verificato il 04/12/2026).
+ * Un valore fuori lista (es. SANATORIA, presente nel vocab di cantieri-core ma non
+ * nell'enum) fa fallire la query con `invalid input value for enum`: va scartato prima.
+ */
+export const TIPI_TITOLO_DB = ['PDC', 'SCIA', 'CILA', 'PAS', 'DIA', 'AUA', 'CONCESSIONE', 'OPERA_PUBBLICA', 'ALTRO'] as const;
+
+export function isTipoTitoloDb(v: string | null | undefined): boolean {
+  return !!v && (TIPI_TITOLO_DB as readonly string[]).includes(v);
+}
+
 export async function getCantieri(filters: CantieriFilters = {}): Promise<{ data: Cantiere[]; total: number }> {
+  // Tipo titolo fuori enum: stesso esito di prima (lista vuota) senza una query che fallisce.
+  if (filters.tipo_titolo && !isTipoTitoloDb(filters.tipo_titolo)) return { data: [], total: 0 };
   const supabase: any = createServerClient();
   const {
     regione,
@@ -270,7 +283,8 @@ export async function getCantieriByComune(provincia: string): Promise<{ comune: 
  */
 export async function getTipoTitoloDistribution(): Promise<{ tipo: string; cnt: number }[]> {
   const supabase: any = createServerClient();
-  const tipiNoti = Object.keys(TIPO_TITOLO_LABELS);
+  // Solo i tipi del vocab che esistono nell'enum DB (SANATORIA no: faceva fallire la query).
+  const tipiNoti = Object.keys(TIPO_TITOLO_LABELS).filter(isTipoTitoloDb);
   try {
     const [totale, ...perTipo] = await Promise.all([
       supabase.from('cantieri_pubblici_attivi').select('id', { count: 'exact', head: true }).eq('is_active', true),
