@@ -12,6 +12,21 @@ import { unstable_cache } from 'next/cache';
 import { createServerClient } from '../client';
 import { resolveProvincia, TIPO_TITOLO_LABELS, CATEGORIA_LABELS } from '@websonica/cantieri-core';
 
+/**
+ * Aggregati uguali per tante pagine (conteggi per tipo, categoria, regione,
+ * provincia, comune): calcolati una volta l'ora per tutto il sito e riusati da
+ * ogni pagina con cache ISR mancata (carico DB da crawler del 04/12/2026).
+ * Le funzioni in cache LANCIANO in caso di errore: unstable_cache non memorizza
+ * i fallimenti e con ISR Next tiene l'ultima pagina buona.
+ */
+const CACHE_AGGREGATI = { revalidate: 3600, tags: ['cantieri-aggregati'] };
+
+/** Errore della prima risposta Supabase fallita, se c'e'. */
+function primoErrore(risposte: { error?: { message?: string } | null }[]): string | null {
+  const r = risposte.find((x) => x?.error);
+  return r ? r.error?.message || 'errore Supabase' : null;
+}
+
 export interface Cantiere {
   id: string;
   slug: string;
@@ -229,10 +244,8 @@ async function fetchAllPages<T extends Record<string, any>>(
     const from = i * pageSize;
     const to = from + pageSize - 1;
     const { data, error } = await buildQuery().range(from, to);
-    if (error) {
-      console.error('[cantieri] fetchAllPages error:', error.message);
-      break;
-    }
+    // Lancia invece di fermarsi: un conteggio parziale finirebbe in cache per un'ora.
+    if (error) throw new Error(`fetchAllPages: ${error.message}`);
     if (!data || data.length === 0) break;
     out.push(...(data as T[]));
     if (data.length < pageSize) break; // pagina finale
@@ -250,25 +263,29 @@ export async function getCantieriByProvincia(regione: string): Promise<{ provinc
     .sort((a, b) => b.cnt - a.cnt);
 }
 
-/** Conta cantieri per comune di una provincia. */
-export async function getCantieriByComune(provincia: string): Promise<{ comune: string; cnt: number }[]> {
-  const supabase: any = createServerClient();
-  const data = await fetchAllPages<{ comune: string }>(() =>
-    supabase
-      .from('cantieri_pubblici_attivi')
-      .select('comune')
-      .ilike('provincia', provincia)
-      .eq('is_active', true),
-  );
-  const counts: Record<string, number> = {};
-  for (const r of data) {
-    if (!r.comune) continue;
-    counts[r.comune] = (counts[r.comune] || 0) + 1;
-  }
-  return Object.entries(counts)
-    .map(([comune, cnt]) => ({ comune, cnt }))
-    .sort((a, b) => b.cnt - a.cnt);
-}
+/** Conta cantieri per comune di una provincia (in cache 1h per provincia). */
+export const getCantieriByComune = unstable_cache(
+  async (provincia: string): Promise<{ comune: string; cnt: number }[]> => {
+    const supabase: any = createServerClient();
+    const data = await fetchAllPages<{ comune: string }>(() =>
+      supabase
+        .from('cantieri_pubblici_attivi')
+        .select('comune')
+        .ilike('provincia', provincia)
+        .eq('is_active', true),
+    );
+    const counts: Record<string, number> = {};
+    for (const r of data) {
+      if (!r.comune) continue;
+      counts[r.comune] = (counts[r.comune] || 0) + 1;
+    }
+    return Object.entries(counts)
+      .map(([comune, cnt]) => ({ comune, cnt }))
+      .sort((a, b) => b.cnt - a.cnt);
+  },
+  ['comuni-per-provincia'],
+  CACHE_AGGREGATI,
+);
 
 /**
  * Distribuzione tipo_titolo (PDC/SCIA/CILA/...) nazionale.
@@ -281,11 +298,11 @@ export async function getCantieriByComune(provincia: string): Promise<{ comune: 
  * scaricare tutte le righe: nessuna riga trasferita, conteggio esatto su tutto
  * il dataset attivo.
  */
-export async function getTipoTitoloDistribution(): Promise<{ tipo: string; cnt: number }[]> {
-  const supabase: any = createServerClient();
-  // Solo i tipi del vocab che esistono nell'enum DB (SANATORIA no: faceva fallire la query).
-  const tipiNoti = Object.keys(TIPO_TITOLO_LABELS).filter(isTipoTitoloDb);
-  try {
+export const getTipoTitoloDistribution = unstable_cache(
+  async (): Promise<{ tipo: string; cnt: number }[]> => {
+    const supabase: any = createServerClient();
+    // Solo i tipi del vocab che esistono nell'enum DB (SANATORIA no: faceva fallire la query).
+    const tipiNoti = Object.keys(TIPO_TITOLO_LABELS).filter(isTipoTitoloDb);
     const [totale, ...perTipo] = await Promise.all([
       supabase.from('cantieri_pubblici_attivi').select('id', { count: 'exact', head: true }).eq('is_active', true),
       ...tipiNoti.map((t) =>
@@ -296,6 +313,9 @@ export async function getTipoTitoloDistribution(): Promise<{ tipo: string; cnt: 
           .eq('tipo_titolo', t),
       ),
     ]);
+    // Conteggi esatti, ma una volta l'ora per tutto il sito (dentro unstable_cache).
+    const errore = primoErrore([totale, ...perTipo]);
+    if (errore) throw new Error(`getTipoTitoloDistribution: ${errore}`);
     const result = tipiNoti
       .map((tipo, i) => ({ tipo, cnt: perTipo[i]?.count ?? 0 }))
       .filter((r) => r.cnt > 0);
@@ -304,11 +324,10 @@ export async function getTipoTitoloDistribution(): Promise<{ tipo: string; cnt: 
     const residuo = (totale?.count ?? 0) - sommaNoti;
     if (residuo > 0) result.push({ tipo: 'N/D', cnt: residuo });
     return result.sort((a, b) => b.cnt - a.cnt);
-  } catch (err) {
-    console.error('[cantieri] getTipoTitoloDistribution error:', err);
-    return [];
-  }
-}
+  },
+  ['tipo-titolo-distribuzione'],
+  CACHE_AGGREGATI,
+);
 
 /**
  * Categorie top per cantieri (nazionale o filtrate per regione).
@@ -322,9 +341,15 @@ export async function getTipoTitoloDistribution(): Promise<{ tipo: string; cnt: 
  * CATEGORIA_LABELS), andrebbero riprese qui o con una RPC SQL GROUP BY dedicata.
  */
 export async function getTopCategorie(limit = 10, regione?: string): Promise<{ categoria: string; cnt: number }[]> {
-  const supabase: any = createServerClient();
-  const categorieNote = Object.keys(CATEGORIA_LABELS);
-  try {
+  // Una voce di cache per regione (o nazionale): il limite si applica dopo.
+  const tutte = await fetchTopCategorie(regione ?? '');
+  return tutte.slice(0, limit);
+}
+
+const fetchTopCategorie = unstable_cache(
+  async (regione: string): Promise<{ categoria: string; cnt: number }[]> => {
+    const supabase: any = createServerClient();
+    const categorieNote = Object.keys(CATEGORIA_LABELS);
     const perCategoria = await Promise.all(
       categorieNote.map((c) => {
         let q = supabase
@@ -336,49 +361,55 @@ export async function getTopCategorie(limit = 10, regione?: string): Promise<{ c
         return q;
       }),
     );
+    const errore = primoErrore(perCategoria);
+    if (errore) throw new Error(`getTopCategorie: ${errore}`);
     return categorieNote
       .map((categoria, i) => ({ categoria, cnt: perCategoria[i]?.count ?? 0 }))
       .filter((r) => r.cnt > 0)
-      .sort((a, b) => b.cnt - a.cnt)
-      .slice(0, limit);
-  } catch (err) {
-    console.error('[cantieri] getTopCategorie error:', err);
-    return [];
-  }
-}
+      .sort((a, b) => b.cnt - a.cnt);
+  },
+  ['top-categorie'],
+  CACHE_AGGREGATI,
+);
 
 /** Stats per regione (count, top categorie, importo totale). */
-export async function getRegioneStats(regione: string): Promise<{
-  totale: number;
-  importo_totale: number;
-  province: number;
-  comuni: number;
-  top_categorie: { categoria: string; cnt: number }[];
-}> {
-  const supabase: any = createServerClient();
-  const [{ count }, rows, top_categorie] = await Promise.all([
-    supabase.from('cantieri_pubblici_attivi').select('id', { count: 'exact', head: true }).ilike('regione', regione).eq('is_active', true),
-    fetchAllPages<{ provincia: string; comune: string; importo_lavori: number | null }>(() =>
-      supabase
-        .from('cantieri_pubblici_attivi')
-        .select('provincia, comune, importo_lavori')
-        .ilike('regione', regione)
-        .eq('is_active', true),
-    ),
-    getTopCategorie(8, regione),
-  ]);
-  const r = rows || [];
-  const province = new Set(r.map((x) => x.provincia)).size;
-  const comuni = new Set(r.map((x) => x.comune)).size;
-  const importo_totale = r.reduce((s, x) => s + (Number(x.importo_lavori) || 0), 0);
-  return {
-    totale: count || 0,
-    importo_totale,
-    province,
-    comuni,
-    top_categorie,
-  };
-}
+export const getRegioneStats = unstable_cache(
+  async (regione: string): Promise<{
+    totale: number;
+    importo_totale: number;
+    province: number;
+    comuni: number;
+    top_categorie: { categoria: string; cnt: number }[];
+  }> => {
+    const supabase: any = createServerClient();
+    const [totaleRes, rows, top_categorie] = await Promise.all([
+      supabase.from('cantieri_pubblici_attivi').select('id', { count: 'exact', head: true }).ilike('regione', regione).eq('is_active', true),
+      fetchAllPages<{ provincia: string; comune: string; importo_lavori: number | null }>(() =>
+        supabase
+          .from('cantieri_pubblici_attivi')
+          .select('provincia, comune, importo_lavori')
+          .ilike('regione', regione)
+          .eq('is_active', true),
+      ),
+      getTopCategorie(8, regione),
+    ]);
+    if (totaleRes?.error) throw new Error(`getRegioneStats: ${totaleRes.error.message}`);
+    const count = totaleRes?.count;
+    const r = rows || [];
+    const province = new Set(r.map((x) => x.provincia)).size;
+    const comuni = new Set(r.map((x) => x.comune)).size;
+    const importo_totale = r.reduce((s, x) => s + (Number(x.importo_lavori) || 0), 0);
+    return {
+      totale: count || 0,
+      importo_totale,
+      province,
+      comuni,
+      top_categorie,
+    };
+  },
+  ['regione-stats'],
+  CACHE_AGGREGATI,
+);
 
 /** Aggregati anonimi Layer 2 per comune. */
 export async function getAggregatiAnonimiByComune(comune: string): Promise<{
@@ -460,7 +491,7 @@ const fetchComuniAttivi = unstable_cache(
     return data as any[];
   },
   ['comuni-attivi'],
-  { revalidate: 3600 }
+  CACHE_AGGREGATI
 );
 
 /** Lista distinct comuni per sitemap (max 5000). */
@@ -529,16 +560,26 @@ export async function getAllProvince(): Promise<{ provincia: string; regione: st
   return out;
 }
 
-/** Conta firms_public (imprese) per comune — per cross-link. */
+/** Conta firms_public (imprese) per comune — per cross-link. In cache 1h per
+ *  comune: tutte le schede dello stesso comune condividono lo stesso conteggio. */
 export async function countFirmsByComune(comune: string): Promise<number> {
-  const supabase: any = createServerClient();
-  const { count, error } = await supabase
-    .from('firms_public')
-    .select('id', { count: 'exact', head: true })
-    .ilike('city', comune);
-  if (error) return 0;
-  return count || 0;
+  // ilike e' case-insensitive: la chiave in minuscolo non cambia il risultato.
+  return fetchFirmsByComune(comune.trim().toLowerCase());
 }
+
+const fetchFirmsByComune = unstable_cache(
+  async (comune: string): Promise<number> => {
+    const supabase: any = createServerClient();
+    const { count, error } = await supabase
+      .from('firms_public')
+      .select('id', { count: 'exact', head: true })
+      .ilike('city', comune);
+    if (error) throw new Error(`countFirmsByComune: ${error.message}`);
+    return count || 0;
+  },
+  ['firms-per-comune'],
+  CACHE_AGGREGATI,
+);
 
 /**
  * KPI globali "live" usati nei trust banner e nelle CTA della homepage.

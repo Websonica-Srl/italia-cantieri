@@ -6,8 +6,12 @@ vi.mock('react', async (orig) => ({
   ...(await orig<typeof import('react')>()),
   cache: <T,>(fn: T) => fn,
 }));
+const registrazioni = vi.hoisted(() => [] as { keyParts: string[]; opts: any }[]);
 vi.mock('next/cache', () => ({
-  unstable_cache: (fn: any) => fn,
+  unstable_cache: (fn: any, keyParts: string[], opts: any) => {
+    registrazioni.push({ keyParts, opts });
+    return fn;
+  },
 }));
 
 // Client Supabase finto: registra ogni query lanciata (tabella + filtri) e
@@ -41,7 +45,15 @@ vi.mock('../../client', () => ({
   }),
 }));
 
-import { getTipoTitoloDistribution, getCantieri, isTipoTitoloDb } from '../cantieri';
+import {
+  getTipoTitoloDistribution,
+  getCantieri,
+  isTipoTitoloDb,
+  getTopCategorie,
+  getCantieriByComune,
+  getRegioneStats,
+  countFirmsByComune,
+} from '../cantieri';
 
 beforeEach(() => {
   chiamate.length = 0;
@@ -76,5 +88,34 @@ describe('tipo titolo: solo valori ammessi dall enum cantiere_titolo_enum', () =
     await getCantieri({ tipo_titolo: 'SCIA' });
     expect(chiamate).toHaveLength(1);
     expect(chiamate[0].filtri).toContainEqual(['eq', 'tipo_titolo', 'SCIA']);
+  });
+});
+
+describe('aggregati condivisi: calcolati una volta l ora per tutto il sito', () => {
+  it('ogni aggregato ha una chiave propria, revalidate 3600 e il tag comune', () => {
+    const chiavi = registrazioni.map((r) => r.keyParts.join('/'));
+    for (const k of ['tipo-titolo-distribuzione', 'top-categorie', 'regione-stats', 'comuni-per-provincia', 'firms-per-comune']) {
+      expect(chiavi).toContain(k);
+    }
+    expect(new Set(chiavi).size).toBe(chiavi.length);
+    for (const r of registrazioni) {
+      expect(r.opts.revalidate).toBe(3600);
+      expect(r.opts.tags).toContain('cantieri-aggregati');
+    }
+  });
+
+  it('un errore DB lancia invece di restituire numeri vuoti (la cache non memorizza il fallimento)', async () => {
+    risposta = { data: null, count: null, error: { message: 'timeout' } };
+    await expect(getTipoTitoloDistribution()).rejects.toThrow();
+    await expect(getTopCategorie(8, 'Veneto')).rejects.toThrow();
+    await expect(getCantieriByComune('TO')).rejects.toThrow();
+    await expect(getRegioneStats('Veneto')).rejects.toThrow();
+    await expect(countFirmsByComune('Torino')).rejects.toThrow();
+  });
+
+  it('top categorie: il limite si applica dopo la cache (una sola voce per regione)', async () => {
+    risposta = { data: null, count: 5, error: null };
+    const tre = await getTopCategorie(3, 'Veneto');
+    expect(tre).toHaveLength(3);
   });
 });
