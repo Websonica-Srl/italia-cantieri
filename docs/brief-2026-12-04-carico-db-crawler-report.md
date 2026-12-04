@@ -174,7 +174,7 @@ Rilievo 6 (minore) annotato nel commento di `client.ts`: le rivalidazioni in bac
 5. Guardia automatica in `src/app/__tests__/isr-rotte.test.ts`. Ogni `page.tsx`/`route.ts`/`sitemap.ts` che importa `@/lib/supabase` deve essere:
    - se dinamica: con `generateStaticParams() { return []; }` e `revalidate = 3600`;
    - se statica: `force-dynamic` e senza `revalidate`.
-   Oggi le rotte sono 16. Limite dichiarato: la guardia vede solo gli import diretti nel file della rotta, non quelli che passano da un componente.
+   Oggi le rotte sono 15. Limite dichiarato: la guardia vede solo gli import diretti nel file della rotta, non quelli che passano da un componente.
 
 Da confermare al primo build con il DB in salute: nel log di Next le rotte DB devono comparire come `ƒ` (dinamiche) o `●` senza percorsi elencati, e nessuna query deve arrivare durante «Generating static pages». Nel log Supabase, durante la finestra del build: 0 richieste da Railway.
 
